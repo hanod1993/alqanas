@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>القناص — توصيات أوبشن</title>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;900&display=swap" rel="stylesheet"/>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#030712;color:#e6edf3;font-family:'Tajawal',sans-serif;direction:rtl;min-height:100vh}
+select,input,textarea{color-scheme:dark;font-family:'Tajawal',sans-serif}
+select option{background:#161b22}
+input,select,textarea{background:#161b22;border:1px solid #21262d;border-radius:7px;color:#e6edf3;padding:9px 11px;font-size:13px;outline:none;width:100%}
+button{cursor:pointer;font-family:'Tajawal',sans-serif}
+@keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.7)}}
+@keyframes shake{0%,100%{transform:translateX(0)}20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}
+.fadein{animation:fadeIn .4s ease}
+.shake{animation:shake .4s ease}
+.grid-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.card{background:#0d1117;border:1px solid #21262d;border-radius:10px;padding:14px}
+.card2{background:#161b22;border:1px solid #21262d;border-radius:8px;padding:12px}
+</style>
+</head>
+<body>
+
+<div id="app"></div>
+
+<script>
+const BOT_TOKEN = "8614270942:AAFBKrlqzs7i_XlsIBBeF4f41x-PCa_NUXY";
+const CHANNEL_ID = "@MatrixOptions1";
+const WORKER_URL = "https://old-voice-0a83.hanod1993.workers.dev";
+const ADMIN_PASS = "admin2024";
+
+const INSTRUMENTS = {
+  SPY:{label:"SPY",full:"S&P 500 ETF",color:"#00ff88",defaultPrice:668,strikeStep:1,description:"ETF يتتبع S&P 500",badge:"🟢"},
+  SPX:{label:"SPX",full:"S&P 500 Index",color:"#58a6ff",defaultPrice:5580,strikeStep:5,description:"مؤشر S&P 500",badge:"🔵"},
+  QQQ:{label:"QQQ",full:"Nasdaq 100 ETF",color:"#bf91f3",defaultPrice:472,strikeStep:1,description:"ETF يتتبع Nasdaq 100",badge:"🟣"}
+};
+
+// ── State ──────────────────────────────────────────────────────────────────────
+let state = {
+  page: "login", // login | main | admin
+  userName: "",
+  instrument: "SPY",
+  price: "668",
+  exp: "1DTE",
+  iv: "medium",
+  bias: "bearish",
+  news: "",
+  result: null,
+  sending: false,
+  sendMsg: "",
+  time: "",
+  subscribers: [
+    {id:1,name:"مشترك 1",password:"qanas2024",active:true,expiry:"2025-04-01"},
+    {id:2,name:"مشترك 2",password:"vip2024",active:true,expiry:"2025-05-01"}
+  ],
+  // admin form
+  aName:"", aPass:"", aExpiry:"", aMsg:""
+};
+
+function setState(patch){Object.assign(state,patch);render();}
+
+// ── Analysis ──────────────────────────────────────────────────────────────────
+function runAnalysis(){
+  const cfg = INSTRUMENTS[state.instrument];
+  const p = parseFloat(state.price)||cfg.defaultPrice;
+  const step = cfg.strikeStep;
+  let bear=0,bull=0;
+  if(state.bias==="bearish")bear+=35;
+  if(state.bias==="bullish")bull+=35;
+  if(state.bias==="neutral"){bear+=5;bull+=5;}
+  const nl=(state.news||"").toLowerCase();
+  ["هبط","هابط","انخفض","bear","put","sell","ضعف","توترات","حرب","iran","cpi","خسر","كسر","دون","أدنى","تضخم","مخاوف","ركود","تعريفة","tariff","fed","رفع فائدة"].forEach(w=>{if(nl.includes(w))bear+=8;});
+  ["صعد","صاعد","ارتفع","bull","call","buy","قوي","تعافى","فوق","أعلى","إيجابي","good","strong","recovery","ارتداد","bounce","خفض فائدة","cut rate"].forEach(w=>{if(nl.includes(w))bull+=8;});
+  if(state.instrument==="QQQ"){
+    if(nl.includes("ai")||nl.includes("تقنية")||nl.includes("nvidia")||nl.includes("apple"))bull+=10;
+    if(nl.includes("رفع فائدة")||nl.includes("rate hike"))bear+=10;
+  }
+  if(state.iv==="high"||state.iv==="extreme")bear+=10;
+  const total=bear+bull||1;
+  let rec,conf;
+  if(bear>bull+10){rec="PUT";conf=Math.min(92,Math.round(50+(bear-bull)/total*50));}
+  else if(bull>bear+10){rec="CALL";conf=Math.min(92,Math.round(50+(bull-bear)/total*50));}
+  else{rec="NEUTRAL";conf=Math.round(40+Math.abs(bear-bull)*0.5);}
+  const rnd=(n,s=step)=>Math.round(n/s)*s;
+  const s1=rnd(p-p*0.008),s2=rnd(p-p*0.018);
+  const r1=rnd(p+p*0.008),r2=rnd(p+p*0.018);
+  const ivm=state.iv==="extreme"?1.8:state.iv==="high"?1.4:state.iv==="low"?0.7:1.0;
+  const expm=state.exp==="0DTE"?0.5:state.exp==="weekly"?2.5:state.exp==="2DTE"?1.3:1.0;
+  const move=rnd(p*0.008*ivm*expm);
+  let primary,aggressive,conservative,target,stop;
+  if(rec==="PUT"){conservative=rnd(p-move*0.5);primary=rnd(p-move);aggressive=rnd(p-move*1.8);target=rnd(p-move*1.2);stop=rnd(p+move*0.6);}
+  else if(rec==="CALL"){conservative=rnd(p+move*0.5);primary=rnd(p+move);aggressive=rnd(p+move*1.8);target=rnd(p+move*1.2);stop=rnd(p-move*0.6);}
+  else{conservative=rnd(p-move);primary=rnd(p-move*0.5);aggressive=rnd(p+move*0.5);target=rnd(p-move*0.8);stop=rnd(p+move*0.8);}
+  const base=p*0.004*ivm*expm;
+  const entryPriceEst=state.instrument==="SPX"?`$${(base*10).toFixed(0)}-$${(base*14).toFixed(0)}`:`$${base.toFixed(2)}-$${(base*1.4).toFixed(2)}`;
+  const ivLbl={low:"منخفض",medium:"متوسط",high:"مرتفع",extreme:"شديد"}[state.iv];
+  const technical=rec==="PUT"
+    ?`${state.instrument} عند ${p.toLocaleString()} في وضع ضعيف. الدعم ${s1.toLocaleString()} وإذا كُسر الهدف ${s2.toLocaleString()}. IV ${ivLbl}.`
+    :rec==="CALL"
+    ?`${state.instrument} عند ${p.toLocaleString()} يُظهر زخماً إيجابياً. المقاومة ${r1.toLocaleString()} والهدف ${r2.toLocaleString()}. IV ${ivLbl}.`
+    :`${state.instrument} في تذبذب بين ${s1.toLocaleString()} و ${r1.toLocaleString()}. لا اتجاه واضح. IV ${ivLbl}.`;
+  setState({result:{rec,conf,primary,aggressive,conservative,target,stop,s1,s2,r1,r2,entryPriceEst,technical}});
+}
+
+function buildMsg(){
+  const r=state.result;
+  const cfg=INSTRUMENTS[state.instrument];
+  const emoji=r.rec==="PUT"?"🔴":r.rec==="CALL"?"🟢":"🟡";
+  const expLbl={0DTE:"0DTE","1DTE":"1DTE","2DTE":"2DTE",weekly:"Weekly"}[state.exp]||state.exp;
+  const now=new Date().toLocaleString("ar-SA",{timeZone:"America/New_York"});
+  return `${emoji} توصية القناص — ${state.instrument}\n\n📌 الاتجاه: ${r.rec}\n💪 الثقة: ${r.conf}%\n⏱ المدة: ${expLbl}\n\n🎯 Strike الأساسي: ${r.primary.toLocaleString()}\n🛡 Strike المحافظ: ${r.conservative.toLocaleString()}\n⚡ Strike العدواني: ${r.aggressive.toLocaleString()}\n\n📊 المستويات:\n✅ الهدف: ${r.target.toLocaleString()}\n🛑 Stop Loss: ${r.stop.toLocaleString()}\n🟢 دعم: ${r.s1.toLocaleString()} / ${r.s2.toLocaleString()}\n🔴 مقاومة: ${r.r1.toLocaleString()} / ${r.r2.toLocaleString()}\n\n💰 سعر الأوبشن: ${r.entryPriceEst}\n\n📈 التحليل:\n${r.technical}${state.news?"\n\n📰 الأخبار: "+state.news.substring(0,120):""}\n\n🕐 ${now}\n⚠️ للتعليم فقط — ليست نصيحة مالية\n📩 للاشتراك: @Matrix_SignalBot`;
+}
+
+async function sendToTelegram(){
+  if(!state.result||state.sending)return;
+  setState({sending:true,sendMsg:""});
+  const msg=buildMsg();
+  try{
+    const res=await fetch(WORKER_URL,{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({token:BOT_TOKEN,chat_id:CHANNEL_ID,text:msg})
+    });
+    const data=await res.json();
+    if(data.ok){setState({sendMsg:"✅ تم إرسال التوصية للقناة!"});}
+    else{setState({sendMsg:"❌ "+data.description});}
+  }catch(e){
+    setState({sendMsg:"❌ تعذّر الإرسال — "+e.message});
+  }
+  setState({sending:false});
+  setTimeout(()=>setState({sendMsg:""}),6000);
+}
+
+function copyAndOpen(){
+  const msg=buildMsg();
+  navigator.clipboard.writeText(msg).then(()=>{
+    setState({sendMsg:"✅ تم النسخ! افتح القناة والصق الرسالة"});
+    window.open("https://t.me/MatrixOptions1","_blank");
+  }).catch(()=>{setState({sendMsg:"📋 انسخ التوصية يدوياً"});});
+  setTimeout(()=>setState({sendMsg:""}),8000);
+}
+
+// ── Time ──────────────────────────────────────────────────────────────────────
+setInterval(()=>setState({time:new Date().toLocaleTimeString("ar-SA")}),8000);
+setState({time:new Date().toLocaleTimeString("ar-SA")});
+
+// ── Render ────────────────────────────────────────────────────────────────────
+function render(){
+  const app=document.getElementById("app");
+  if(state.page==="login")app.innerHTML=renderLogin();
+  else if(state.page==="admin")app.innerHTML=renderAdmin();
+  else app.innerHTML=renderMain();
+  bindEvents();
+}
+
+function renderLogin(){
+  return `
+  <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px">
+    <div style="width:100%;max-width:400px">
+      <div style="text-align:center;margin-bottom:32px">
+        <div style="font-size:52px;margin-bottom:8px">🎯</div>
+        <div style="font-size:32px;font-weight:900;background:linear-gradient(135deg,#fff,#00ff88,#00ccff);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text">القناص</div>
+        <div style="color:#8b949e;font-size:12px;margin-top:4px">توصيات أوبشن احترافية · SPY · SPX · QQQ</div>
+      </div>
+      <div id="loginCard" style="background:#0d1117;border:1px solid #21262d;border-radius:16px;padding:28px">
+        <div style="text-align:center;font-size:15px;font-weight:700;margin-bottom:6px">🔐 دخول الأعضاء</div>
+        <div style="text-align:center;color:#8b949e;font-size:12px;margin-bottom:20px">أدخل كلمة المرور الخاصة باشتراكك</div>
+        <input id="loginPass" type="password" placeholder="كلمة المرور..." style="margin-bottom:12px"/>
+        <div id="loginErr" style="display:none;background:rgba(255,59,92,.1);border:1px solid rgba(255,59,92,.25);border-radius:7px;padding:8px 12px;font-size:12px;color:#ff3b5c;margin-bottom:12px"></div>
+        <button id="loginBtn" style="width:100%;padding:13px;background:linear-gradient(135deg,rgba(0,255,136,.15),rgba(0,204,255,.1));border:1px solid rgba(0,255,136,.4);border-radius:9px;color:#00ff88;font-size:15px;font-weight:700">🚀 دخول</button>
+        <div style="margin-top:18px;padding:14px;background:rgba(0,255,136,.04);border:1px solid rgba(0,255,136,.1);border-radius:9px;text-align:center">
+          <div style="font-size:11px;color:#8b949e;margin-bottom:4px">ليس لديك اشتراك؟</div>
+          <a href="https://t.me/Matrix_SignalBot" target="_blank" style="color:#00ff88;font-size:13px;font-weight:700;text-decoration:none">📩 تواصل معنا على تليجرام</a>
+        </div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderAdmin(){
+  const subs=state.subscribers;
+  const active=subs.filter(s=>s.active).length;
+  const inactive=subs.filter(s=>!s.active).length;
+  return `
+  <div style="padding:18px 13px;max-width:700px;margin:0 auto">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px">
+      <div style="font-size:22px;font-weight:900;color:#00ff88">👥 إدارة المشتركين</div>
+      <button id="backBtn" style="background:rgba(0,255,136,.1);border:1px solid rgba(0,255,136,.3);border-radius:8px;color:#00ff88;font-size:13px;padding:7px 14px">← رجوع</button>
+    </div>
+    <div class="grid-3" style="margin-bottom:18px">
+      <div class="card" style="text-align:center"><div style="font-size:22px;font-weight:900">${subs.length}</div><div style="font-size:11px;color:#8b949e">👥 إجمالي</div></div>
+      <div class="card" style="text-align:center"><div style="font-size:22px;font-weight:900;color:#00ff88">${active}</div><div style="font-size:11px;color:#8b949e">✅ نشطين</div></div>
+      <div class="card" style="text-align:center"><div style="font-size:22px;font-weight:900;color:#ff3b5c">${inactive}</div><div style="font-size:11px;color:#8b949e">❌ موقوفين</div></div>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <div style="font-size:14px;font-weight:700;color:#00ff88;margin-bottom:14px">➕ إضافة مشترك</div>
+      <div class="grid-3" style="margin-bottom:12px">
+        <div><label style="font-size:11px;color:#8b949e;display:block;margin-bottom:4px">الاسم</label><input id="aName" value="${state.aName}" placeholder="مثال: أحمد"/></div>
+        <div><label style="font-size:11px;color:#8b949e;display:block;margin-bottom:4px">كلمة المرور</label><input id="aPass" value="${state.aPass}" placeholder="مثال: ahmed123"/></div>
+        <div><label style="font-size:11px;color:#8b949e;display:block;margin-bottom:4px">تاريخ الانتهاء</label><input id="aExpiry" type="date" value="${state.aExpiry}"/></div>
+      </div>
+      ${state.aMsg?`<div style="background:rgba(0,255,136,.1);border:1px solid rgba(0,255,136,.25);border-radius:7px;padding:8px 12px;font-size:12px;color:#00ff88;margin-bottom:10px">${state.aMsg}</div>`:""}
+      <button id="addSubBtn" style="width:100%;padding:11px;background:linear-gradient(135deg,rgba(0,255,136,.15),rgba(0,204,255,.1));border:1px solid rgba(0,255,136,.4);border-radius:8px;color:#00ff88;font-size:14px;font-weight:700">➕ إضافة</button>
+    </div>
+    <div class="card">
+      <div style="font-size:14px;font-weight:700;margin-bottom:14px">📋 قائمة المشتركين</div>
+      ${subs.length===0?'<div style="text-align:center;color:#8b949e;padding:20px">لا يوجد مشتركين</div>':
+        subs.map(s=>`
+        <div style="background:#161b22;border:1px solid ${s.active?"rgba(0,255,136,.2)":"rgba(255,59,92,.2)"};border-radius:9px;padding:12px 14px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px">
+          <div>
+            <div style="font-size:13px;font-weight:700;color:${s.active?"#00ff88":"#ff3b5c"}">${s.active?"✅":"❌"} ${s.name}</div>
+            <div style="font-size:11px;color:#8b949e;font-family:monospace">🔑 ${s.password} · 📅 ${s.expiry}</div>
+          </div>
+          <div style="display:flex;gap:7px">
+            <button data-toggle="${s.id}" style="padding:5px 12px;background:${s.active?"rgba(255,59,92,.1)":"rgba(0,255,136,.1)"};border:1px solid ${s.active?"rgba(255,59,92,.3)":"rgba(0,255,136,.3)"};border-radius:6px;color:${s.active?"#ff3b5c":"#00ff88"};font-size:11px">${s.active?"إيقاف":"تفعيل"}</button>
+            <button data-delete="${s.id}" style="padding:5px 12px;background:rgba(255,59,92,.08);border:1px solid rgba(255,59,92,.2);border-radius:6px;color:#ff3b5c;font-size:11px">حذف</button>
+          </div>
+        </div>`).join("")}
+    </div>
+  </div>`;
+}
+
+function renderMain(){
+  const cfg=INSTRUMENTS[state.instrument];
+  const mockPrices={SPY:"668.92",SPX:"5,581.40",QQQ:"472.38"};
+  const mockChange={SPY:"-1.15%",SPX:"-1.22%",QQQ:"-1.48%"};
+  const isAdmin=state.userName==="ADMIN";
+
+  let resultHTML="";
+  if(state.result){
+    const r=state.result;
+    const isPut=r.rec==="PUT",isCall=r.rec==="CALL";
+    const col=isPut?"#ff3b5c":isCall?"#00ff88":"#ffd700";
+    const cc=r.conf>=70?"#00ff88":r.conf>=50?"#ffd700":"#ff3b5c";
+    resultHTML=`
+    <div class="fadein">
+      <div style="border-radius:10px;padding:16px;margin-bottom:14px;display:flex;align-items:center;gap:13px;flex-wrap:wrap;background:${isPut?"rgba(255,59,92,.08)":isCall?"rgba(0,255,136,.08)":"rgba(255,215,0,.08)"};border:1px solid ${isPut?"rgba(255,59,92,.25)":isCall?"rgba(0,255,136,.25)":"rgba(255,215,0,.25)"}">
+        <span style="font-size:36px">${isPut?"🔴":isCall?"🟢":"🟡"}</span>
+        <div style="flex:1">
+          <div style="font-size:9px;letter-spacing:2px;font-family:monospace;opacity:.7;margin-bottom:3px">التوصية — ${state.instrument}</div>
+          <div style="font-size:28px;font-weight:900;color:${col};line-height:1;margin-bottom:2px">${r.rec}</div>
+          <div style="font-size:11px;opacity:.7">${state.instrument} @ ${parseFloat(state.price).toLocaleString()} · ${state.exp}</div>
+        </div>
+        <div style="font-family:monospace;font-size:20px;font-weight:600;padding:8px 12px;border-radius:8px;background:rgba(255,255,255,.05);text-align:center;color:${cc}">
+          ${r.conf}%<br/><span style="font-size:9px;color:#8b949e">ثقة</span>
+        </div>
+      </div>
+
+      <div style="font-size:11px;color:${cfg.color};font-family:monospace;letter-spacing:1px;margin-bottom:8px">🎯 STRIKE المقترح</div>
+      <div class="grid-3" style="margin-bottom:16px">
+        <div class="card2" style="text-align:center"><div style="font-size:9px;color:#8b949e;margin-bottom:4px">محافظ</div><div style="font-size:20px;font-weight:700;font-family:monospace;color:#8b949e">${r.conservative.toLocaleString()}</div></div>
+        <div style="background:${isPut?"rgba(255,59,92,.04)":"rgba(0,255,136,.04)"};border:1px solid ${isPut?"rgba(255,59,92,.3)":"rgba(0,255,136,.3)"};border-radius:8px;padding:12px;text-align:center">
+          <div style="font-size:9px;color:#8b949e;margin-bottom:4px">⭐ الأساسي</div>
+          <div style="font-size:20px;font-weight:700;font-family:monospace;color:${col}">${r.primary.toLocaleString()}</div>
+        </div>
+        <div class="card2" style="text-align:center"><div style="font-size:9px;color:#8b949e;margin-bottom:4px">عدواني</div><div style="font-size:20px;font-weight:700;font-family:monospace;color:#8b949e">${r.aggressive.toLocaleString()}</div></div>
+      </div>
+
+      <div style="font-size:11px;color:${cfg.color};font-family:monospace;letter-spacing:1px;margin-bottom:8px">📊 المستويات</div>
+      <div class="grid-2" style="margin-bottom:16px">
+        ${[
+          ["🎯 الهدف",r.target.toLocaleString(),col],
+          ["🛑 Stop Loss",r.stop.toLocaleString(),"#ff3b5c"],
+          ["🟢 دعم 1",r.s1.toLocaleString(),"#00ff88"],
+          ["🟢 دعم 2",r.s2.toLocaleString(),"#00ff88"],
+          ["🔴 مقاومة 1",r.r1.toLocaleString(),"#ff3b5c"],
+          ["🔴 مقاومة 2",r.r2.toLocaleString(),"#ff3b5c"],
+          ["💰 سعر الأوبشن",r.entryPriceEst,"#ffd700"],
+        ].map(([n,v,c])=>`<div class="card2" style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:11px;color:#8b949e">${n}</span><span style="font-family:monospace;font-size:12px;font-weight:600;color:${c}">${v}</span></div>`).join("")}
+      </div>
+
+      <div class="card2" style="margin-bottom:14px">
+        <div style="font-size:10px;color:#8b949e;font-family:monospace;letter-spacing:1px;margin-bottom:8px">📈 التحليل التقني</div>
+        <div style="font-size:13px;line-height:1.8">${r.technical}</div>
+      </div>
+
+      <div style="background:rgba(0,136,255,.06);border:1px solid rgba(0,136,255,.25);border-radius:12px;padding:16px;margin-bottom:14px">
+        <div style="font-size:13px;font-weight:700;color:#58a6ff;margin-bottom:10px">📤 إرسال للقناة @MatrixOptions1</div>
+        ${state.sendMsg?`<div style="background:${state.sendMsg.startsWith("✅")?"rgba(0,255,136,.1)":"rgba(255,215,0,.08)"};border:1px solid ${state.sendMsg.startsWith("✅")?"rgba(0,255,136,.3)":"rgba(255,215,0,.3)"};border-radius:7px;padding:9px 12px;font-size:12px;color:${state.sendMsg.startsWith("✅")?"#00ff88":"#ffd700"};margin-bottom:10px">${state.sendMsg}</div>`:""}
+        <div class="grid-2">
+          <button id="sendBtn" style="padding:12px;background:${state.sending?"rgba(88,166,255,.05)":"linear-gradient(135deg,rgba(88,166,255,.2),rgba(0,204,255,.1))"};border:1px solid rgba(88,166,255,.4);border-radius:9px;color:#58a6ff;font-size:13px;font-weight:700;opacity:${state.sending?.6:1}">
+            ${state.sending?"⏳ إرسال...":"📲 إرسال مباشر"}
+          </button>
+          <button id="copyBtn" style="padding:12px;background:rgba(0,255,136,.08);border:1px solid rgba(0,255,136,.3);border-radius:9px;color:#00ff88;font-size:13px;font-weight:700">
+            📋 نسخ وفتح القناة
+          </button>
+        </div>
+      </div>
+
+      <button id="resetBtn" style="width:100%;padding:12px;background:#0d1117;border:1px solid #21262d;border-radius:8px;color:#8b949e;font-size:14px;font-weight:600">🔄 تحليل جديد</button>
+    </div>`;
+  }
+
+  return `
+  <div style="padding:18px 13px">
+  <div style="max-width:840px;margin:0 auto">
+    <div style="text-align:center;margin-bottom:20px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+        <div style="display:flex;align-items:center;gap:7px;background:rgba(0,255,136,.08);border:1px solid rgba(0,255,136,.2);border-radius:20px;padding:5px 14px;font-family:monospace;font-size:10px;color:#00ff88;letter-spacing:2px">
+          <span style="width:6px;height:6px;background:#00ff88;border-radius:50%;display:inline-block;animation:pulse 1.5s infinite"></span>
+          LIVE · ${state.time}
+        </div>
+        <div style="display:flex;gap:7px">
+          ${isAdmin?`<button id="adminBtn" style="background:rgba(255,215,0,.1);border:1px solid rgba(255,215,0,.3);border-radius:8px;color:#ffd700;font-size:11px;padding:5px 12px">👥 المشتركين</button>`:""}
+          <button id="logoutBtn" style="background:rgba(255,59,92,.08);border:1px solid rgba(255,59,92,.2);border-radius:8px;color:#ff3b5c;font-size:11px;padding:5px 12px">🚪 خروج</button>
+        </div>
+      </div>
+      <div style="font-size:clamp(22px,5vw,32px);font-weight:900;background:linear-gradient(135deg,#fff 0%,${cfg.color} 60%,#00ccff 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;margin-bottom:4px">
+        🎯 القناص — ${state.instrument}
+      </div>
+      <div style="color:#8b949e;font-size:12px">توصيات أوبشن احترافية · @MatrixOptions1</div>
+    </div>
+
+    <div class="grid-3" style="margin-bottom:16px">
+      ${Object.entries(INSTRUMENTS).map(([key,c2])=>`
+      <button data-inst="${key}" style="background:${state.instrument===key?`rgba(${key==="SPY"?"0,255,136":key==="SPX"?"88,166,255":"191,145,243"},.1)`:"#0d1117"};border:1px solid ${state.instrument===key?c2.color:"#21262d"};border-radius:10px;padding:12px 8px;color:${state.instrument===key?c2.color:"#8b949e"};text-align:center;transition:all .2s">
+        <div style="font-size:18px;margin-bottom:3px">${c2.badge}</div>
+        <div style="font-size:15px;font-weight:700;font-family:monospace">${c2.label}</div>
+        <div style="font-size:9px;opacity:.8;margin-top:2px">${c2.full}</div>
+      </button>`).join("")}
+    </div>
+
+    <div class="card" style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:7px;border-radius:10px">
+      <span style="font-family:monospace;font-size:14px;font-weight:600;color:${cfg.color}">${state.instrument} · ${cfg.description}</span>
+      <div style="display:flex;align-items:center;gap:10px">
+        <span style="font-family:monospace;font-size:20px;font-weight:600;color:#ff3b5c">${mockPrices[state.instrument]}</span>
+        <span style="font-size:11px;padding:3px 8px;border-radius:5px;background:rgba(255,59,92,.1);color:#ff3b5c">${mockChange[state.instrument]} ▼</span>
+      </div>
+    </div>
+
+    <div class="card" style="margin-bottom:14px;border-radius:13px">
+      <div style="font-size:14px;font-weight:700;margin-bottom:13px;color:${cfg.color}">⚙️ إعدادات التحليل</div>
+      <div class="grid-2" style="margin-bottom:11px">
+        <div><label style="font-size:11px;color:#8b949e;display:block;margin-bottom:4px">سعر ${state.instrument}</label>
+          <input id="priceInput" type="number" value="${state.price}"/></div>
+        <div><label style="font-size:11px;color:#8b949e;display:block;margin-bottom:4px">مدة الأوبشن</label>
+          <select id="expSelect">
+            <option value="0DTE" ${state.exp==="0DTE"?"selected":""}>0DTE — نفس اليوم</option>
+            <option value="1DTE" ${state.exp==="1DTE"?"selected":""}>1DTE — بكرة</option>
+            <option value="2DTE" ${state.exp==="2DTE"?"selected":""}>2DTE — يومين</option>
+            <option value="weekly" ${state.exp==="weekly"?"selected":""}>Weekly</option>
+          </select></div>
+        <div><label style="font-size:11px;color:#8b949e;display:block;margin-bottom:4px">Implied Volatility</label>
+          <select id="ivSelect">
+            <option value="low" ${state.iv==="low"?"selected":""}>منخفض (أقل 15%)</option>
+            <option value="medium" ${state.iv==="medium"?"selected":""}>متوسط (15-25%)</option>
+            <option value="high" ${state.iv==="high"?"selected":""}>مرتفع (25-35%)</option>
+            <option value="extreme" ${state.iv==="extreme"?"selected":""}>شديد (فوق 35%)</option>
+          </select></div>
+        <div><label style="font-size:11px;color:#8b949e;display:block;margin-bottom:4px">اتجاه السوق</label>
+          <select id="biasSelect">
+            <option value="bearish" ${state.bias==="bearish"?"selected":""}>هابط (Bearish)</option>
+            <option value="bullish" ${state.bias==="bullish"?"selected":""}>صاعد (Bullish)</option>
+            <option value="neutral" ${state.bias==="neutral"?"selected":""}>محايد</option>
+          </select></div>
+      </div>
+      <div style="margin-bottom:13px">
+        <label style="font-size:11px;color:#8b949e;display:block;margin-bottom:4px">أخبار اليوم (اختياري)</label>
+        <textarea id="newsInput" rows="3" placeholder="مثال: CPI مرتفع، MACD سلبي، كسر دعم..." style="resize:vertical;line-height:1.6">${state.news}</textarea>
+
+```
+  </div>
+  <button id="analyzeBtn" style="width:100%;padding:12px;background:linear-gradient(135deg,rgba(${state.instrument==="SPY"?"0,255,136":state.instrument==="SPX"?"88,166,255":"191,145,243"},.15),rgba(0,204,255,.1));border:1px solid ${cfg.color}50;border-radius:8px;color:${cfg.color};font-size:15px;font-weight:700">
+    🔍 حلل وأعطني التوصية
+  </button>
+</div>
+
+${resultHTML}
+
+<div style="text-align:center;margin-top:20px;padding:12px;color:#8b949e;font-size:9px;font-family:monospace;border-top:1px solid #21262d">
+  ⚠️ للتعليم والتحليل فقط — ليست نصيحة مالية · القناص © 2025
+</div>
+```
+
+  </div>
+  </div>`;
+}
+
+function bindEvents(){
+// Login
+const loginBtn=document.getElementById(“loginBtn”);
+if(loginBtn){
+const doLogin=()=>{
+const pass=document.getElementById(“loginPass”).value.trim();
+const found=state.subscribers.find(s=>s.password===pass&&s.active);
+if(found){setState({page:“main”,userName:found.name});}
+else if(pass===ADMIN_PASS){setState({page:“main”,userName:“ADMIN”});}
+else{
+const err=document.getElementById(“loginErr”);
+const card=document.getElementById(“loginCard”);
+err.style.display=“block”;
+err.textContent=“⚠️ كلمة المرور غير صحيحة.”;
+card.classList.add(“shake”);
+setTimeout(()=>card.classList.remove(“shake”),500);
+}
+};
+loginBtn.addEventListener(“click”,doLogin);
+document.getElementById(“loginPass”).addEventListener(“keydown”,e=>{if(e.key===“Enter”)doLogin();});
+}
+
+// Admin
+const backBtn=document.getElementById(“backBtn”);
+if(backBtn)backBtn.addEventListener(“click”,()=>setState({page:“main”}));
+
+const addSubBtn=document.getElementById(“addSubBtn”);
+if(addSubBtn){
+addSubBtn.addEventListener(“click”,()=>{
+const n=document.getElementById(“aName”).value.trim();
+const p=document.getElementById(“aPass”).value.trim();
+const ex=document.getElementById(“aExpiry”).value;
+if(!n||!p)return;
+const newSub={id:Date.now(),name:n,password:p,active:true,expiry:ex||“غير محدد”};
+state.subscribers.push(newSub);
+setState({aName:””,aPass:””,aExpiry:””,aMsg:“✅ تم إضافة المشترك”});
+setTimeout(()=>setState({aMsg:””}),3000);
+});
+document.getElementById(“aName”).addEventListener(“input”,e=>state.aName=e.target.value);
+document.getElementById(“aPass”).addEventListener(“input”,e=>state.aPass=e.target.value);
+document.getElementById(“aExpiry”).addEventListener(“input”,e=>state.aExpiry=e.target.value);
+}
+
+document.querySelectorAll(”[data-toggle]”).forEach(btn=>{
+btn.addEventListener(“click”,()=>{
+const id=parseInt(btn.dataset.toggle);
+state.subscribers=state.subscribers.map(s=>s.id===id?{…s,active:!s.active}:s);
+render();
+});
+});
+document.querySelectorAll(”[data-delete]”).forEach(btn=>{
+btn.addEventListener(“click”,()=>{
+const id=parseInt(btn.dataset.delete);
+state.subscribers=state.subscribers.filter(s=>s.id!==id);
+render();
+});
+});
+
+// Main
+const adminBtn=document.getElementById(“adminBtn”);
+if(adminBtn)adminBtn.addEventListener(“click”,()=>setState({page:“admin”}));
+
+const logoutBtn=document.getElementById(“logoutBtn”);
+if(logoutBtn)logoutBtn.addEventListener(“click”,()=>setState({page:“login”,userName:””,result:null}));
+
+document.querySelectorAll(”[data-inst]”).forEach(btn=>{
+btn.addEventListener(“click”,()=>{
+const inst=btn.dataset.inst;
+const cfg=INSTRUMENTS[inst];
+setState({instrument:inst,price:String(cfg.defaultPrice),result:null});
+});
+});
+
+const priceInput=document.getElementById(“priceInput”);
+if(priceInput)priceInput.addEventListener(“input”,e=>state.price=e.target.value);
+
+const expSelect=document.getElementById(“expSelect”);
+if(expSelect)expSelect.addEventListener(“change”,e=>setState({exp:e.target.value}));
+
+const ivSelect=document.getElementById(“ivSelect”);
+if(ivSelect)ivSelect.addEventListener(“change”,e=>setState({iv:e.target.value}));
+
+const biasSelect=document.getElementById(“biasSelect”);
+if(biasSelect)biasSelect.addEventListener(“change”,e=>setState({bias:e.target.value}));
+
+const newsInput=document.getElementById(“newsInput”);
+if(newsInput)newsInput.addEventListener(“input”,e=>state.news=e.target.value);
+
+const analyzeBtn=document.getElementById(“analyzeBtn”);
+if(analyzeBtn)analyzeBtn.addEventListener(“click”,runAnalysis);
+
+const sendBtn=document.getElementById(“sendBtn”);
+if(sendBtn)sendBtn.addEventListener(“click”,sendToTelegram);
+
+const copyBtn=document.getElementById(“copyBtn”);
+if(copyBtn)copyBtn.addEventListener(“click”,copyAndOpen);
+
+const resetBtn=document.getElementById(“resetBtn”);
+if(resetBtn)resetBtn.addEventListener(“click”,()=>setState({result:null,sendMsg:””}));
+}
+
+render();
+</script>
+
+</body>
+</html>
